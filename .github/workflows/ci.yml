@@ -18,3 +18,7 @@ jobs:
         run: pip install .
       - name: Import smoke test
         run: python -c "from yt_dlp_plugins.postprocessor.cookie_master import CookieMasterPP; print(CookieMasterPP)"
+      - name: Install test dependencies
+        run: pip install pytest
+      - name: Run offline tests
+        run: pytest -q
