@@ -1,6 +1,6 @@
 # yt-dlp-cookie-master
 
-**Use your logged-in cookies with yt-dlp without a plaintext `cookies.txt` sitting on disk** — this yt-dlp plugin calls [Cookie Master](https://github.com/snowfox-rubait/cookie-master)'s `cookie-jar use`, decrypts your age-encrypted cookies in memory only, and injects them into yt-dlp. You run `yt-dlp` exactly as always. For yt-dlp users who need authenticated downloads but don't want session cookies in a readable file.
+**Use your logged-in cookies with yt-dlp without a plaintext `cookies.txt` sitting on disk** — this yt-dlp plugin calls [Cookie Master](https://github.com/snowfox-rubait/cookie-master)'s `cookie-jar use`, decrypts your age-encrypted cookies in memory only, and injects them into yt-dlp before extraction. You add one flag — or one config line — and download as always. For yt-dlp users who need authenticated downloads but don't want session cookies in a readable file.
 
 **Status:** personal project, version 0.1.1, MIT licensed, Python 3.8+. **Not on PyPI yet** — install from GitHub (below). If `cookie-jar` is not on your `PATH`, the plugin downloads the matching prebuilt binary from the latest cookie-master GitHub release on first use. You also need the Cookie Master extension + `cookie-jar init` already done.
 
@@ -25,9 +25,15 @@ cookie-jar init   # if you have not already; send cookies from the extension
 # 2. Install this plugin from GitHub (not on PyPI yet):
 pip install "git+https://github.com/snowfox-rubait/yt-dlp-cookie-master"
 
-# 3. Download as normal — first run asks which profile + master password
-yt-dlp "https://youtube.com/watch?v=..."
+# 3. Download with the plugin enabled — first run asks which profile
+#    + master password (at startup, before extraction)
+yt-dlp --use-postprocessor CookieMaster "https://youtube.com/watch?v=..."
 ```
+
+Installing the plugin alone does not enable it: yt-dlp only runs a
+postprocessor when it is named. To make it run on every download, add
+`--use-postprocessor CookieMaster` to your yt-dlp config file
+(e.g. `~/.config/yt-dlp/config`).
 
 ## Screenshots / demo
 
@@ -36,10 +42,10 @@ _No demo capture yet — it must use a dummy profile/site, never a real session 
 ## How it works
 
 1. You send cookies from your browser using the Cookie Master extension (encrypted with your public key before they leave the browser)
-2. This plugin calls `cookie-jar use <profile>` before each download, decrypts cookies into memory only, and feeds them directly to yt-dlp
-3. You run `yt-dlp` exactly as you always have
+2. This plugin calls `cookie-jar use <profile>` at startup, decrypts cookies into memory only, and feeds them to yt-dlp as an in-memory stream before extraction
+3. You download as always, with `--use-postprocessor CookieMaster` on the command line or in your yt-dlp config
 
-Cookies are **never written to disk** during this process — they live in a RAM-backed buffer for the duration of the download.
+Cookies are **never written to disk** during this process — they exist only in the yt-dlp process's memory for the duration of the download.
 
 ## Install
 
@@ -70,10 +76,10 @@ v0.2.0 have no `SHA256SUMS`, so install manually if you ever pin one). Prebuilt 
 
 ## First use
 
-Run any yt-dlp command as normal:
+Run yt-dlp with the plugin enabled:
 
 ```bash
-yt-dlp "https://youtube.com/watch?v=..."
+yt-dlp --use-postprocessor CookieMaster "https://youtube.com/watch?v=..."
 ```
 
 On first run, the plugin will:
@@ -93,7 +99,7 @@ If you're running in a script, set the password via env var:
 
 ```bash
 read -rs COOKIE_JAR_PASSWORD && export COOKIE_JAR_PASSWORD
-yt-dlp "https://youtube.com/watch?v=..."
+yt-dlp --use-postprocessor CookieMaster "https://youtube.com/watch?v=..."
 ```
 
 ## Use a specific profile for one download
@@ -112,7 +118,7 @@ rm ~/.config/yt-dlp/cookie-master.json
 
 - Cookies are encrypted in-browser before transmission (age/X25519)
 - The `cookie-jar` listener verifies requests with Bearer token + HMAC-SHA256 signing
-- Decryption happens in memory only — cookies are never written to disk
+- Decryption happens in memory only — cookies are never written to disk; they exist in the yt-dlp process's memory while it runs
 - The master password is passed to `cookie-jar` via environment variable, not command-line arguments (so it never appears in `ps aux`)
 
 ## Requirements
