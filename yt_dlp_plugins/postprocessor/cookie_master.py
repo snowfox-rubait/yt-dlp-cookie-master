@@ -2,17 +2,21 @@
 yt-dlp-cookie-master — PostProcessor plugin
 Feeds encrypted cookies from Cookie Master into yt-dlp transparently.
 
-Usage (automatic after install):
-    yt-dlp "https://youtube.com/..."
+Usage:
+    yt-dlp --use-postprocessor CookieMaster "https://youtube.com/..."
 
-Or explicitly with a one-off profile:
+Or with a one-off profile:
     yt-dlp --use-postprocessor "CookieMaster:profile=2" "https://..."
+
+Add --use-postprocessor CookieMaster to your yt-dlp config file to make
+it run on every download.
 """
 
 from __future__ import annotations
 
 import getpass
 import hashlib
+import io
 import json
 import os
 import platform
@@ -20,7 +24,6 @@ import shutil
 import stat
 import subprocess
 import sys
-import tempfile
 import urllib.request
 from pathlib import Path
 from typing import Optional
@@ -224,27 +227,31 @@ class CookieMasterPP(PostProcessor):
         self._profile_override = int(profile) if profile else None
         self._cfg = _load_config()
         self._binary = None
-        self._cookies_injected = False
-        self._tmp_cookie_path = None  # set when NamedTemporaryFile is created
-
-    def __del__(self):
-        """Delete the temp cookie file when the plugin is garbage collected."""
-        if self._tmp_cookie_path:
-            try:
-                os.unlink(self._tmp_cookie_path)
-            except OSError:
-                pass
-
-    # yt-dlp calls this before the actual download when hooked early enough,
-    # but PostProcessors run after. We inject cookies by patching the downloader
-    # params before the first video is processed.
-    def run(self, information):
-        if not self._cookies_injected:
+        # Inject here, not in run(): yt-dlp constructs PostProcessors
+        # inside YoutubeDL.__init__, before extraction, while run() only
+        # fires at the post_process stage -- after the download it was
+        # meant to authenticate. yt-dlp's cookiejar is a cached_property
+        # resolved on first request during extraction, so params must be
+        # patched before then. Tradeoff: the profile/password prompt
+        # happens at startup.
+        if downloader is not None:
             self._inject_cookies()
+
+    def run(self, information):
+        # Cookies were already injected in __init__; nothing to do here.
         return [], information
 
     def _inject_cookies(self):
         """Main entry point: ensure binary, get profile, get password, fetch cookies."""
+
+        # Don't clobber an explicit --cookies/--cookies-from-browser.
+        if self._downloader and (self._downloader.params.get("cookiefile")
+                                  or self._downloader.params.get("cookiesfrombrowser")):
+            self.report_warning(
+                "[CookieMaster] Cookies already configured "
+                "(--cookies/--cookies-from-browser); skipping injection."
+            )
+            return
 
         # ── 1. Find or download binary ────────────────────────────────────────
         binary = _find_binary()
@@ -282,7 +289,7 @@ class CookieMasterPP(PostProcessor):
                     self._cfg["profile_id"] = profile_id
                     _save_config(self._cfg)
                     print(f"  ✅ Saved profile {profile_id} to {CONFIG_FILE}")
-            except (ValueError, KeyboardInterrupt):
+            except (ValueError, KeyboardInterrupt, EOFError):
                 self.report_warning("[CookieMaster] Invalid profile ID — skipping.")
                 return
 
@@ -291,7 +298,7 @@ class CookieMasterPP(PostProcessor):
         if not password:
             try:
                 password = getpass.getpass(f"[CookieMaster] 🔑  Master password: ")
-            except KeyboardInterrupt:
+            except (KeyboardInterrupt, EOFError):
                 self.report_warning("[CookieMaster] Password entry cancelled — skipping.")
                 return
 
@@ -306,35 +313,17 @@ class CookieMasterPP(PostProcessor):
             self.report_warning(f"[CookieMaster] Failed to fetch cookies: {e}")
             return
 
-        # Write cookies to a NamedTemporaryFile so yt-dlp can open it by path.
-        # SpooledTemporaryFile has no .name in memory mode and yt-dlp requires
-        # a real filesystem path for cookiefile. We track the path ourselves
-        # and clean up after the download via __del__.
-        try:
-            tmp = tempfile.NamedTemporaryFile(
-                mode="w",
-                suffix=".txt",
-                prefix="cookie-master-",
-                delete=False,
-            )
-            tmp.write(cookie_data)
-            tmp.flush()
-            tmp.close()
-            self._tmp_cookie_path = tmp.name
-        except Exception as e:
-            self.report_warning(f"[CookieMaster] Failed to write temp cookie file: {e}")
-            return
-
-        # Patch the downloader's cookiefile param with the real path
+        # Hand yt-dlp an in-memory stream: cookiefile accepts a text
+        # stream, and load_cookies() loads the jar from it, so decrypted
+        # cookies never touch disk. (save_cookies() on close writes back
+        # into the same stream, which is harmless.)
         if self._downloader:
-            self._downloader.params["cookiefile"] = self._tmp_cookie_path
+            self._downloader.params["cookiefile"] = io.StringIO(cookie_data)
             self.to_screen(
                 f"[CookieMaster] ✅ Cookies loaded (profile {profile_id})."
             )
         else:
             self.report_warning("[CookieMaster] No downloader available to inject cookies.")
-
-        self._cookies_injected = True
 
 
 # yt-dlp discovers the plugin by this name

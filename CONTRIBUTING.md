@@ -12,10 +12,11 @@ A yt-dlp postprocessor plugin that fetches age-encrypted cookies from
 - `yt_dlp_plugins/postprocessor/cookie_master.py` — the whole plugin
   (config, `cookie-jar` discovery/download, cookie fetching, postprocessor)
 - `pyproject.toml` — packaging (setuptools, Python 3.8+, depends on yt-dlp)
-- `.github/workflows/ci.yml` — install + import smoke test on push/PR
+- `tests/` — offline pytest suite (config, cookie validation, download
+  helpers, in-memory injection); dummy data only, no network
+- `.github/workflows/ci.yml` — install + import smoke test + pytest on push/PR
 
-There is currently no test suite and no release/PyPI workflow; both are
-tracked as issues. Contributions there are especially welcome.
+There is currently no release/PyPI workflow; that is tracked as an issue.
 
 ## Dev setup
 
@@ -33,7 +34,8 @@ paste logs with real cookies or your real master password.
 
 ## Before submitting a PR
 
-- The install + import smoke test above passes (CI runs it).
+- The install + import smoke test above passes and `pytest -q` is green
+  (CI runs both).
 - State your Python and yt-dlp versions and how you tested.
 - Keep the security model: password via environment/interactive prompt only
   (never argv), cookies in memory only (never a temp file), no logging of
